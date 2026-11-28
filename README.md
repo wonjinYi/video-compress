@@ -2,6 +2,7 @@
   <h1>MP4 압축기</h1>
   <p>영상 파일을 기기 안에서 처리해 <strong>20 MB 미만의 MP4</strong>로 저장합니다.</p>
   <p>
+    <a href="https://wonjinyi.github.io/video-compress/">웹에서 실행</a> ·
     <a href="#빠른-시작">빠른 시작</a> ·
     <a href="#사용법">사용법</a> ·
     <a href="#동작-원리">동작 원리</a> ·
@@ -76,6 +77,8 @@ flowchart TD
 </details>
 
 ## 빌드와 배포
+
+`main`에 변경 사항을 푸시하면 GitHub Actions가 빌드한 `dist/`를 GitHub Pages에 배포합니다. [배포 기록](https://github.com/wonjinYi/video-compress/actions/workflows/pages.yml)
 
 ```sh
 npm ci
