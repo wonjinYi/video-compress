@@ -1,22 +1,10 @@
-import { FFmpeg } from "./vendor/ffmpeg/index.js";
+import { getSettings, LIMIT_BYTES, TARGET_BYTES } from "./compression-settings.js";
 
-export const LIMIT_BYTES = 20_000_000;
-const TARGET_BYTES = 19_400_000;
+export { LIMIT_BYTES };
 const INPUT_PATH = "/input/source.mp4";
 const OUTPUT_PATH = "/result.mp4";
 const PROBE_PATH = "/probe.json";
 const MAX_ATTEMPTS = 4;
-
-// Each profile caps the long edge, short edge, and frame rate for its bitrate.
-const profiles = [
-  { minKbps: 1700, longEdge: 1920, shortEdge: 1080, fps: 60 },
-  { minKbps: 750, longEdge: 1280, shortEdge: 720, fps: 30 },
-  { minKbps: 360, longEdge: 960, shortEdge: 540, fps: 30 },
-  { minKbps: 160, longEdge: 640, shortEdge: 360, fps: 24 },
-  { minKbps: 65, longEdge: 426, shortEdge: 240, fps: 16 },
-  { minKbps: 26, longEdge: 256, shortEdge: 144, fps: 10 },
-  { minKbps: 0, longEdge: 192, shortEdge: 108, fps: 6 },
-];
 
 function progressUpdate(onProgress, label, value) {
   onProgress({ label, value });
@@ -58,21 +46,13 @@ async function probeVideo(ffmpeg, path) {
   return { video, audio, duration };
 }
 
-function getSettings(targetBytes, { duration, audio }) {
-  const totalKbps = Math.floor(targetBytes * 8 / duration / 1000);
-  const audioKbps = audio ? Math.max(8, Math.min(128, Math.floor(totalKbps * 0.23))) : 0;
-  const videoKbps = Math.floor(totalKbps * 0.95) - audioKbps - 2;
-  if (videoKbps < 8) return null;
-  return { videoKbps, audioKbps, ...profiles.find(({ minKbps }) => videoKbps >= minKbps) };
-}
-
-function encodingArgs({ video, audio }, { videoKbps, audioKbps, longEdge, shortEdge, fps }) {
+function encodingArgs({ video, audio }, { videoKbps, audioKbps, audioChannels, longEdge, shortEdge, fps }) {
   const width = `max(2,min(iw,if(gte(iw,ih),${longEdge},${shortEdge})))`;
   const height = `max(2,min(ih,if(gte(iw,ih),${shortEdge},${longEdge})))`;
   const scale = `scale=w='${width}':h='${height}':force_original_aspect_ratio=decrease:force_divisible_by=2`;
   const audioArgs = audio ? [
     "-map", `0:${audio.index}`, "-c:a", "aac", "-b:a", `${audioKbps}k`,
-    "-ac", audioKbps >= 56 && audio.channels > 1 ? "2" : "1",
+    "-ac", String(audioChannels),
   ] : ["-an"];
 
   return [
@@ -86,14 +66,16 @@ function encodingArgs({ video, audio }, { videoKbps, audioKbps, longEdge, shortE
   ];
 }
 
-export async function compressVideo(file, { onProgress, signal }) {
+async function compressWithFFmpeg(file, { onProgress, signal }) {
+  signal.throwIfAborted();
+  progressUpdate(onProgress, "압축 엔진 불러오는 중", 4);
+  const { FFmpeg } = await import("./vendor/ffmpeg/index.js");
   signal.throwIfAborted();
   const ffmpeg = new FFmpeg();
   const terminate = () => ffmpeg.terminate();
   signal.addEventListener("abort", terminate, { once: true });
 
   try {
-    progressUpdate(onProgress, "압축 엔진 불러오는 중", 4);
     await ffmpeg.load({
       coreURL: new URL("./vendor/core/ffmpeg-core.js", import.meta.url).href,
       wasmURL: new URL("./vendor/core/ffmpeg-core.wasm", import.meta.url).href,
@@ -108,9 +90,10 @@ export async function compressVideo(file, { onProgress, signal }) {
       return { blob: file, original: true };
     }
 
+    const sourceChannels = source.audio ? source.audio.channels || 1 : 0;
     let budget = TARGET_BYTES;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-      const settings = getSettings(budget, source);
+      const settings = getSettings(budget, source.duration, sourceChannels);
       if (!settings) break;
 
       const label = attempt ? `용량을 더 줄이는 중 (${attempt + 1}/${MAX_ATTEMPTS})` : "동영상 압축 중";
@@ -156,4 +139,51 @@ export async function compressVideo(file, { onProgress, signal }) {
     signal.removeEventListener("abort", terminate);
     terminate();
   }
+}
+
+async function compressWithBrowser(file, onProgress, signal) {
+  signal.throwIfAborted();
+  const worker = new Worker(new URL("./browser-compression.js", import.meta.url), { type: "module" });
+  let abort;
+  try {
+    return await new Promise((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      worker.onerror = () => resolve(null);
+      worker.onmessage = ({ data }) => {
+        if (data.progress !== undefined) onProgress(data.progress);
+        else resolve(data.result);
+      };
+      worker.postMessage(file);
+    });
+  } finally {
+    signal.removeEventListener("abort", abort);
+    worker.terminate();
+  }
+}
+
+export async function compressVideo(file, { onProgress, signal }) {
+  signal.throwIfAborted();
+  progressUpdate(onProgress, "동영상 확인 중", 4);
+  let browserProgress = 0;
+  const browserResult = await compressWithBrowser(file, (fraction) => {
+    const value = Math.round(12 + 76 * fraction);
+    if (value > browserProgress) {
+      browserProgress = value;
+      progressUpdate(onProgress, "동영상 압축 중", value);
+    }
+  }, signal).catch(() => null);
+  signal.throwIfAborted();
+  if (browserResult) {
+    progressUpdate(onProgress, "완료", 100);
+    return browserResult.original ? { blob: file, original: true } : browserResult;
+  }
+
+  const fallbackStart = browserProgress;
+  return compressWithFFmpeg(file, {
+    signal,
+    onProgress: ({ label, value }) => {
+      progressUpdate(onProgress, label, Math.round(fallbackStart + (100 - fallbackStart) * value / 100));
+    },
+  });
 }

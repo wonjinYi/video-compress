@@ -42,7 +42,9 @@ flowchart TD
     A["MP4 분석"] -->|유효한 파일| B{"원본이 20 MB 미만?"}
     A -->|잘못된 파일| I(["입력 오류"])
     B -->|예| C(["원본 다운로드"])
-    B -->|아니요| D["비트레이트 계산 · 인코딩"]
+    B -->|아니요| W["브라우저 내장 인코더로 압축"]
+    W -->|용량·재생 길이·오디오 확인 통과| G(["미리보기 · 다운로드"])
+    W -->|사용할 수 없거나 결과 검증 실패| D["FFmpeg로 압축"]
     D --> E{"결과가 20 MB 미만?"}
     E -->|예| F["재생 길이와 오디오 확인"]
     E -->|20 MB 이상| J{"재시도 가능?"}
@@ -55,21 +57,21 @@ flowchart TD
     classDef check fill:#F5F0FF,stroke:#7A62AA,color:#352553
     classDef success fill:#E8F6EE,stroke:#2B7A53,color:#123E29
     classDef error fill:#FDEDEE,stroke:#B95055,color:#6D2227
-    class A,D,F process
+    class A,D,F,W process
     class B,E,J check
     class C,G success
     class H,I error
 ```
 
-브라우저의 **Web Worker**에서 FFmpeg.wasm의 단일 스레드 WebAssembly 엔진을 실행합니다. 영상 분석과 인코딩을 화면과 별도 스레드에서 처리하므로 진행률을 확인하고 작업을 취소할 수 있습니다. 로컬 HTTP 서버는 웹앱과 압축 엔진 파일을 제공하고, 원본 영상과 압축 결과는 브라우저 안에 머뭅니다. [FFmpeg.wasm 아키텍처](https://ffmpegwasm.netlify.app/docs/overview/)
+브라우저의 **Web Worker**에서 MP4를 분석합니다. 영상이 이미 20 MB 미만이면 원본을 반환합니다. 압축이 필요한 영상은 브라우저의 **WebCodecs** 인코더를 먼저 사용합니다. 브라우저에서 해당 영상이나 오디오를 지원하지 않거나 결과가 검증을 통과하지 못하면 FFmpeg.wasm을 불러와 처리합니다. 두 방식 모두 진행률 확인과 취소를 지원하며, 파일은 브라우저 안에 머뭅니다. [Mediabunny](https://github.com/Vanilagy/mediabunny) · [FFmpeg.wasm](https://ffmpegwasm.netlify.app/docs/overview/)
 
-`ffprobe`로 형식, 재생 길이, 트랙을 읽습니다. 초기 목표인 **19.4 MB**를 바탕으로 전체 비트레이트를 계산하고, 오디오와 MP4 컨테이너에 필요한 공간을 고려해 영상 비트레이트를 정합니다. 같은 용량에 맞출 때 영상이 길수록 초당 쓸 수 있는 데이터가 줄어듭니다.
+MP4의 형식, 재생 길이, 트랙을 읽습니다. 초기 목표인 **19.4 MB**를 바탕으로 전체 비트레이트를 계산하고, 오디오와 MP4 컨테이너에 필요한 공간을 고려해 영상 비트레이트를 정합니다. 같은 용량에 맞출 때 영상이 길수록 초당 쓸 수 있는 데이터가 줄어듭니다.
 
 ```text
 전체 비트레이트(kbit/s) ≈ 목표 용량(바이트) × 8 ÷ 재생 길이(초) ÷ 1,000
 ```
 
-압축하면 영상은 **H.264**, 첫 번째 오디오 트랙은 **AAC**로 저장됩니다. 영상 비율을 유지하며 필요에 따라 해상도, 프레임률, 음질을 낮춥니다. 결과가 20 MB 이상이면 비트레이트를 낮춰 다시 인코딩하며, 최초 시도를 포함해 최대 네 번 시도합니다. 용량 기준을 통과하면 재생 길이와 오디오 트랙을 한 번 더 확인합니다. 조건에 맞는 파일을 만들기 어려우면 오류를 표시합니다.
+압축하면 영상은 **H.264**, 첫 번째 오디오 트랙은 **AAC**로 저장됩니다. 영상 비율을 유지하며 필요에 따라 해상도, 프레임률, 음질을 낮춥니다. FFmpeg 결과가 20 MB 이상이면 비트레이트를 낮춰 다시 인코딩하며, 최초 시도를 포함해 최대 네 번 시도합니다. 용량 기준을 통과하면 재생 길이와 오디오 트랙을 한 번 더 확인합니다. 조건에 맞는 파일을 만들기 어려우면 오류를 표시합니다.
 
 <details>
   <summary>긴 영상이나 큰 파일은 얼마나 걸리나요?</summary>
@@ -91,5 +93,5 @@ npm run build
 | :-- | :-- |
 | [`app/index.html`](app/index.html), [`app/styles.css`](app/styles.css) | 파일 선택, 진행률, 미리보기 화면 |
 | [`app/app.js`](app/app.js) | 파일 입력, 취소, 미리보기 및 다운로드 연결 |
-| [`app/compression.js`](app/compression.js) | 영상 분석, 비트레이트 계산, 인코딩과 결과 검증 |
+| [`app/compression.js`](app/compression.js), [`app/browser-compression.js`](app/browser-compression.js), [`app/compression-settings.js`](app/compression-settings.js) | 브라우저 및 FFmpeg 인코딩, 비트레이트 계산과 결과 검증 |
 | [`scripts/build.mjs`](scripts/build.mjs), [`scripts/serve.mjs`](scripts/serve.mjs) | 배포 파일 생성 및 로컬 HTTP 실행 |

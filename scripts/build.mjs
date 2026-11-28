@@ -22,6 +22,12 @@ export async function build() {
       await copyFile(join(source, file), output);
     }
   }
+
+  const mediabunny = join(root, "node_modules", "mediabunny");
+  const browserVendor = join(dist, "vendor", "mediabunny");
+  await mkdir(browserVendor, { recursive: true });
+  await copyFile(join(mediabunny, "dist", "bundles", "mediabunny.min.mjs"), join(browserVendor, "index.js"));
+  await copyFile(join(mediabunny, "LICENSE"), join(browserVendor, "LICENSE.txt"));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
