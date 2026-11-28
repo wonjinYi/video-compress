@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="브라우저에서 MP4 동영상을 20MB 미만으로 압축하세요.">
+  <title>동영상 압축</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-content">
+      <span class="brand"><span class="brand-icon" aria-hidden="true">▶</span> MP4 압축기</span>
+      <span class="privacy"><span aria-hidden="true"></span> 서버 업로드 없음</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="intro">
+      <h1>동영상 압축<span>.</span></h1>
+      <p>MP4 파일을 <strong>20MB 미만</strong>으로 줄여보세요. 모든 작업은 브라우저에서 이루어져요.</p>
+    </div>
+
+    <div class="workspace">
+      <section class="card input-card" aria-labelledby="input-title">
+        <h2 id="input-title">원본 동영상</h2>
+        <button id="dropzone" class="dropzone" type="button">
+          <span class="upload-icon" aria-hidden="true"><span></span></span>
+          <span class="drop-title">MP4 파일 선택</span>
+          <span class="muted">또는 여기에 파일을 끌어다 놓기</span>
+        </button>
+        <input id="file-input" type="file" accept=".mp4,video/mp4" hidden>
+
+        <div id="file-details" class="file-details" hidden>
+          <div class="file-icon" aria-hidden="true">MP4</div>
+          <div class="file-text">
+            <div id="file-name" class="file-name"></div>
+            <div id="file-size" class="muted"></div>
+          </div>
+          <button id="replace" class="text-button" type="button">변경</button>
+        </div>
+
+        <div id="progress-area" class="progress-area" hidden>
+          <div class="progress-label"><span id="progress-text"></span><span id="progress-number"></span></div>
+          <progress id="progress" max="100" value="0" aria-label="압축 진행률"></progress>
+        </div>
+
+        <p id="error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button id="compress" class="button primary" type="button" disabled>압축 시작</button>
+          <button id="cancel" class="button secondary" type="button" hidden>취소</button>
+        </div>
+        <p id="announcement" class="visually-hidden" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="card result-card" aria-labelledby="result-title">
+        <h2 id="result-title">압축 결과</h2>
+        <div class="metrics">
+          <div><span>원본 용량</span><strong id="original-size">—</strong></div>
+          <div><span>결과 용량</span><strong id="result-size">—</strong></div>
+        </div>
+        <p id="result-note" class="result-note">압축이 끝나면 여기에서 MP4를 받을 수 있어요.</p>
+        <video id="preview" controls playsinline preload="metadata" aria-label="결과 동영상 미리보기" hidden></video>
+        <a id="download" class="button download" hidden>MP4 다운로드</a>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
